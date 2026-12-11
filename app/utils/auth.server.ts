@@ -170,7 +170,8 @@ function readIdentityHeader(
  * (when not bypassed)
  */
 export function requireAuth(request: Request): AuthUser {
-  const email = readIdentityHeader(request, LOGIN_HEADER);
+  // Not RFC 2047-decoded: decoding lets two distinct logins look identical.
+  const email = request.headers.get(LOGIN_HEADER)?.trim();
 
   if (!email) {
     // Allow bypass in development when explicitly enabled
@@ -188,6 +189,30 @@ export function requireAuth(request: Request): AuthUser {
     // Tailscale sends the picture URL as-is (it is not RFC 2047 encoded).
     picture: request.headers.get(PROFILE_PIC_HEADER) || undefined,
   };
+}
+
+/**
+ * Root middleware: authenticates every loader, action and resource route,
+ * rejects cross-site mutations, and logs who made each mutation.
+ *
+ * @throws Response 401 without an identity, 403 for a non-same-origin mutation
+ */
+export function authMiddleware({ request }: { request: Request }): void {
+  const user = requireAuth(request);
+  if (request.method === 'GET' || request.method === 'HEAD') return;
+
+  // Tailnet identity rides along on cross-site form posts, unlike a SameSite cookie.
+  if (request.headers.get('Sec-Fetch-Site') !== 'same-origin') {
+    throw new Response('Forbidden', { status: 403 });
+  }
+  console.info(
+    JSON.stringify({
+      audit: 'mutation',
+      user: user.email,
+      method: request.method,
+      path: new URL(request.url).pathname,
+    }),
+  );
 }
 
 /**

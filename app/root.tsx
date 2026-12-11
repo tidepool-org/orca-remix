@@ -1,5 +1,6 @@
 import {
   type LoaderFunctionArgs,
+  type MiddlewareFunction,
   Links,
   Meta,
   Scripts,
@@ -33,7 +34,7 @@ import ErrorStack from './components/ui/ErrorStack';
 import getLocale from './utils/getLocale';
 import { ToastProvider } from './contexts/ToastContext';
 import ToastContainer from './components/ui/ToastContainer';
-import { requireAuth } from './utils/auth.server';
+import { authMiddleware, requireAuth } from './utils/auth.server';
 import {
   SidebarExpandedProvider,
   useSidebarExpanded,
@@ -47,11 +48,12 @@ type Agent = {
   email?: string | undefined;
 };
 
+// Runs before every loader, action and resource route.
+export const middleware: MiddlewareFunction[] = [authMiddleware];
+
 // Return the theme from the session storage using the loader
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  // Verify authentication (defense-in-depth alongside the Tailscale Ingress).
-  // requireAuth reads the Tailscale Serve identity headers (or returns the dev
-  // mock user when auth is bypassed) and throws a 401 if they are missing.
+  // The middleware has already authenticated the request; this reads the user.
   const authUser = requireAuth(request);
 
   const { getTheme } = await themeSessionResolver(request);

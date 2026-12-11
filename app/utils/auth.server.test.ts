@@ -34,6 +34,7 @@ describe('auth.server', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   describe('requireAuth', () => {
@@ -114,22 +115,21 @@ describe('auth.server', () => {
       expect(user.name).toBe(expected);
     });
 
-    it('decodes a Q-encoded login', async () => {
+    it('keeps the login verbatim so encoded-words cannot disguise it', async () => {
       const { requireAuth } = await loadAuth();
 
       const user = requireAuth(
         makeRequest({
-          'Tailscale-User-Login': '=?utf-8?q?j=C3=BCrgen@tidepool.org?=',
+          'Tailscale-User-Login': 'mallory=?utf-8?q??=@tidepool.org',
         }),
       );
 
-      expect(user.email).toBe('jürgen@tidepool.org');
+      expect(user.email).toBe('mallory=?utf-8?q??=@tidepool.org');
     });
 
     it.each([
       ['missing', {}],
       ['empty', { 'Tailscale-User-Login': '' }],
-      ['an encoded empty string', { 'Tailscale-User-Login': '=?utf-8?q??=' }],
       [
         'missing even with a legacy Pomerium JWT',
         { 'x-pomerium-jwt-assertion': 'eyJhbGciOiJub25lIn0.e30.' },
@@ -200,6 +200,75 @@ describe('auth.server', () => {
         expect((thrown as Response).status).toBe(401);
       },
     );
+  });
+
+  describe('authMiddleware', () => {
+    const login = { 'Tailscale-User-Login': 'alice@tidepool.org' };
+
+    it.each([
+      ['a GET without identity', 'GET', {}, 401],
+      [
+        'a POST without identity',
+        'POST',
+        { 'Sec-Fetch-Site': 'same-origin' },
+        401,
+      ],
+      ['a POST without Sec-Fetch-Site', 'POST', login, 403],
+      [
+        'a cross-site POST',
+        'POST',
+        { ...login, 'Sec-Fetch-Site': 'cross-site' },
+        403,
+      ],
+      [
+        'a same-site DELETE',
+        'DELETE',
+        { ...login, 'Sec-Fetch-Site': 'same-site' },
+        403,
+      ],
+    ])('rejects %s', async (_label, method, headers, status) => {
+      const { authMiddleware } = await loadAuth();
+
+      const thrown = catchThrown(() =>
+        authMiddleware({
+          request: new Request('http://orca.test/users/abc', {
+            method,
+            headers,
+          }),
+        }),
+      );
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(status);
+    });
+
+    it('lets reads through without logging', async () => {
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+      const { authMiddleware } = await loadAuth();
+
+      authMiddleware({ request: makeRequest(login) });
+
+      expect(info).not.toHaveBeenCalled();
+    });
+
+    it('lets same-origin mutations through and logs who made them', async () => {
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+      const { authMiddleware } = await loadAuth();
+
+      authMiddleware({
+        request: new Request('http://orca.test/users/abc?tab=data', {
+          method: 'POST',
+          headers: { ...login, 'Sec-Fetch-Site': 'same-origin' },
+        }),
+      });
+
+      expect(JSON.parse(info.mock.calls[0][0])).toEqual({
+        audit: 'mutation',
+        user: 'alice@tidepool.org',
+        method: 'POST',
+        path: '/users/abc',
+      });
+    });
   });
 
   describe('getAuthPayload', () => {

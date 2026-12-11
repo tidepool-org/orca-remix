@@ -81,9 +81,11 @@ Authentication is handled at two layers:
    - `Tailscale-User-Name`: display name (optional)
    - `Tailscale-User-Profile-Pic`: profile picture URL (optional)
 
-   Non-ASCII login and name values arrive [RFC 2047](https://www.rfc-editor.org/rfc/rfc2047) "Q"-encoded (e.g. `=?utf-8?q?Ferris_B=C3=BCller?=`) and are decoded by the app. Tailscale does not set these headers for traffic from tagged devices, so tagged devices get a 401. See [Tailscale Serve identity headers](https://tailscale.com/docs/features/tailscale-serve).
+   Non-ASCII values arrive [RFC 2047](https://www.rfc-editor.org/rfc/rfc2047) "Q"-encoded (e.g. `=?utf-8?q?Ferris_B=C3=BCller?=`). The app decodes the display name but keeps the login verbatim, so two different logins can't decode to the same value. Tailscale does not set these headers for traffic from tagged devices, so tagged devices get a 401. See [Tailscale Serve identity headers](https://tailscale.com/docs/features/tailscale-serve).
 
-2. **`requireAuth()` in `root.tsx`** (`app/utils/auth.server.ts`): a defense-in-depth check on every request. It returns the user as `AuthUser { email, name?, picture? }` and throws a `401` response if `Tailscale-User-Login` is missing or empty. The app trusts these headers because Tailscale strips spoofed copies, so the Ingress must be the only route to the app. Anything else that can reach the pod directly could set the headers itself.
+2. **`authMiddleware` in `root.tsx`** (`app/utils/auth.server.ts`): root route middleware that runs before every loader, action and resource route. It calls `requireAuth()`, which returns the user as `AuthUser { email, name?, picture? }` and throws a `401` response if `Tailscale-User-Login` is missing or empty. For anything other than `GET`/`HEAD` it also returns `403` unless `Sec-Fetch-Site` is `same-origin`, because the browser attaches tailnet identity to cross-site form posts too, and it logs the user, method and path of each change (never the body). The app trusts these headers because Tailscale strips spoofed copies, so the Ingress must be the only route to the app. Anything else that can reach the pod directly could set the headers itself.
+
+   `server.mjs` sends `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on every response, so other sites can't frame orca and click through its confirmations as the signed-in user.
 
 Locally, either set `DEV_AUTH_BYPASS=true` (see [Environment Variables](#environment-variables)) or send the header yourself, e.g. `curl -H 'Tailscale-User-Login: you@tidepool.org' http://localhost:3000`.
 
