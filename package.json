@@ -66,5 +66,5 @@
   "engines": {
     "node": ">=20.19.0"
   },
-  "version": "1.0.4-rc.3"
+  "version": "1.0.4-rc.4"
 }
