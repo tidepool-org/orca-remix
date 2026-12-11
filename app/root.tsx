@@ -1,6 +1,7 @@
 import {
   type LinksFunction,
   type LoaderFunctionArgs,
+  type MiddlewareFunction,
   Links,
   Meta,
   Scripts,
@@ -34,7 +35,7 @@ import ErrorStack from './components/ui/ErrorStack';
 import getLocale from './utils/getLocale';
 import { ToastProvider } from './contexts/ToastContext';
 import ToastContainer from './components/ui/ToastContainer';
-import { requireAuth } from './utils/auth.server';
+import { authMiddleware, requireAuth } from './utils/auth.server';
 import {
   SidebarExpandedProvider,
   useSidebarExpanded,
@@ -55,13 +56,13 @@ export const links: LinksFunction = () => [
   { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
 ];
 
+// Runs before every loader, action and resource route.
+export const middleware: MiddlewareFunction[] = [authMiddleware];
+
 // Return the theme from the session storage using the loader
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  // Verify authentication (defense-in-depth alongside Pomerium proxy).
-  // requireAuth decodes and validates the Pomerium JWT (or returns the dev
-  // mock payload when auth is bypassed), so reuse its result for agent info
-  // rather than decoding the token a second time.
-  const authPayload = requireAuth(request);
+  // The middleware has already authenticated the request; this reads the user.
+  const authUser = requireAuth(request);
 
   const { getTheme } = await themeSessionResolver(request);
   await authorizeServer();
@@ -84,12 +85,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const pumpSettingsCompareToPrevious: boolean =
     pumpSettingsCompareCookie.get('compareToPrevious') !== false;
 
-  // Agent data comes from the already-verified Pomerium JWT payload
-  // (or the dev mock payload when auth is bypassed).
+  // Agent data comes from the Tailscale identity read above
+  // (or the dev mock user when auth is bypassed).
   const agent: Agent = {
-    name: authPayload.name,
-    picture: authPayload.picture,
-    email: authPayload.email,
+    name: authUser.name,
+    picture: authUser.picture,
+    email: authUser.email,
   };
 
   return {

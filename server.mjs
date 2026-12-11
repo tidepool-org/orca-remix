@@ -14,6 +14,12 @@ const vite =
 
 const app = express();
 
+app.use((req, res, next) => {
+  res.set('Content-Security-Policy', "frame-ancestors 'none'");
+  res.set('X-Frame-Options', 'DENY');
+  next();
+});
+
 // handle asset requests
 if (vite) {
   app.use(vite.middlewares);
